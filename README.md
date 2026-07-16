@@ -7,7 +7,7 @@
 [ci-img]: https://github.com/leburgel/ImplicitDifferentiationPEPS.jl/actions/workflows/Tests.yml/badge.svg
 [ci-url]: https://github.com/leburgel/ImplicitDifferentiationPEPS.jl/actions/workflows/Tests.yml
 
-[codecov-img]: https://codecov.io/gh/leburgel/ImplicitDifferentiationPEPS.jl/graph/badge.svg?token=MFDKXH3QOA
+[codecov-img]: https://codecov.io/gh/leburgel/ImplicitDifferentiationPEPS.jl/graph/badge.svg?token=SnlVIOpYs6
 [codecov-url]: https://codecov.io/gh/leburgel/ImplicitDifferentiationPEPS.jl
 
 An implementation of implicit differentiation of two-dimensional tensor networks contractions, applied to the optimization of infinite projected entangled-pair states (PEPS).
