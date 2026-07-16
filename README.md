@@ -10,12 +10,53 @@
 [codecov-img]: https://codecov.io/gh/leburgel/ImplicitDifferentiationPEPS.jl/graph/badge.svg?token=MFDKXH3QOA
 [codecov-url]: https://codecov.io/gh/leburgel/ImplicitDifferentiationPEPS.jl
 
-Experimental implementation of implicit differentiation of tensor networks contractions, applied to optimization of infinite projected entangled-pair states (PEPS).
+An implementation of implicit differentiation of two-dimensional tensor networks contractions, applied to the optimization of infinite projected entangled-pair states (PEPS).
+
+This repository contains the code implementations of the algorithms presented in the paper ["Implicit differentiation of tensor network algorithms (arXiv:2607.????)"](https://arxiv.org/abs/2607.????), as well as the benchmark data generated using these implementations as reported in the paper.
+The implementations extend the [PEPSKit.jl](https://github.com/QuantumKitHub/PEPSKit.jl) package with reverse rules for contractions of two-dimensional tensor networks obtained through implicit differentiation.
+
+
+## Reverse rules through implicit differentiation
+
+Reverse rules for the different contraction algorithms are implemented here using the framework of the [ChainRules.jl](https://github.com/JuliaDiff/ChainRules.jl) package, leveraging [Zygote.jl](https://github.com/FluxML/Zygote.jl) for reverse-mode AD.
+The relevant implementations of the reverse rules for the different contraction algorithms are defined in methods of the `_rrule` function (which has exactly the same form and function as [`ChainRulesCore.rrule`](https://juliadiff.org/ChainRulesCore.jl/stable/rule_author/example.html#The-rrule)) with signatures of the form
+```julia
+function PEPSKit._rrule(
+        gradmode::LinSolver{:implicit},
+        config::RuleConfig,
+        ::typeof(MPSKit.leading_boundary),
+        env₀::<environment type corresponding to contraction algorithm>,
+        state,
+        alg::<specific contraction algorithm>,
+    )
+    ...
+end
+```
+Each of these implicit reverse rules relies on the differentiation of an algebraic characteristic equation which encodes the convergence condition of the corresponding contraction algorithm, as described in [the paper](https://arxiv.org/abs/2607.????).
+Implicit rrules are provided for the corner transfer matrix renormalization group (CTMRG) algorithm (corresponding to algorithm types `CTMRG` and `C4vCTMRG`), as well as the the boundary matrix product state (boundary MPS) algorithm (corresponding to algorithm types `BoundaryMPS` and `SymmetricBoundaryMPS`).
+
 
 ## Examples
 
-Setup (run in package root dir):
-```bash
-julia --project=examples -e 'import Pkg; Pkg.develop(; path=".")'
-# include the example you want to run...
+Some basic (though not very pedagogical) examples demonstrating the use of these reverse rules can be found in the `examples` folder.
+All examples run on [this specific version](https://github.com/QuantumKitHub/PEPSKit.jl/tree/8a097b1be77d42e4e3fbc0698e86fff338707848) of the PEPSKit.jl package.
+
+To run the examples, start a Julia REPL in the repository root directory and run:
+```julia-repl
+julia> import Pkg
+julia> Pkg.activate("examples")
+julia> Pkg.instantiate()
+julia> include("examples/<the example you want to run>")
+```
+
+
+## Benchmark data
+
+All raw data corresponding to the benchmarks reported in the paper as well as scripts to reproduce the plots are included in the `benchmarks` folder.
+To reproduce the benchmarks plots reported in the paper, start a Julia REPL in the repository root directory and run:
+```julia-repl
+julia> import Pkg
+julia> Pkg.activate("benchmarks")
+julia> Pkg.instantiate()
+julia> include("benchmarks/<the benchmark plot script you want to run>")
 ```
