@@ -13,13 +13,13 @@
 An implementation of implicit differentiation of two-dimensional tensor networks contractions, applied to the optimization of infinite projected entangled-pair states (PEPS).
 
 This repository contains the code implementations of the algorithms presented in the paper ["Implicit differentiation of tensor network algorithms (arXiv:2607.????)"](https://arxiv.org/abs/2607.????), as well as the benchmark data generated using these implementations as reported in the paper.
-The implementations extend the [PEPSKit.jl](https://github.com/QuantumKitHub/PEPSKit.jl) package with reverse rules for contractions of two-dimensional tensor networks obtained through implicit differentiation.
+This package essentially extends the [PEPSKit.jl](https://github.com/QuantumKitHub/PEPSKit.jl) package with reverse rules for contractions of two-dimensional tensor networks obtained through implicit differentiation.
 
 
 ## Reverse rules through implicit differentiation
 
 Reverse rules for the different contraction algorithms are implemented here using the framework of the [ChainRules.jl](https://github.com/JuliaDiff/ChainRules.jl) package, leveraging [Zygote.jl](https://github.com/FluxML/Zygote.jl) for reverse-mode AD.
-The relevant implementations of the reverse rules for the different contraction algorithms are defined in methods of the `_rrule` function (which has exactly the same form and function as [`ChainRulesCore.rrule`](https://juliadiff.org/ChainRulesCore.jl/stable/rule_author/example.html#The-rrule)) with signatures of the form
+The relevant implementations of the reverse rules for the different contraction algorithms are defined in methods of the `_rrule` function (which has essentially the same form and function as [`ChainRulesCore.rrule`](https://juliadiff.org/ChainRulesCore.jl/stable/rule_author/example.html#The-rrule)) with signatures of the form
 ```julia
 function PEPSKit._rrule(
         gradmode::LinSolver{:implicit},
@@ -30,10 +30,12 @@ function PEPSKit._rrule(
         alg::<specific contraction algorithm>,
     )
     ...
+    # the relevant reverse rule implementation
+    ...
 end
 ```
 Each of these implicit reverse rules relies on the differentiation of an algebraic characteristic equation which encodes the convergence condition of the corresponding contraction algorithm, as described in [the paper](https://arxiv.org/abs/2607.????).
-Implicit rrules are provided for the corner transfer matrix renormalization group (CTMRG) algorithm (corresponding to algorithm types `CTMRG` and `C4vCTMRG`), as well as the the boundary matrix product state (boundary MPS) algorithm (corresponding to algorithm types `BoundaryMPS` and `SymmetricBoundaryMPS`).
+Implicit rules are provided for the corner transfer matrix renormalization group (CTMRG) algorithm (corresponding to algorithm types `CTMRG` and `C4vCTMRG`), as well as the the boundary matrix product state (boundary MPS) algorithm (corresponding to algorithm types `BoundaryMPS` and `SymmetricBoundaryMPS`).
 
 
 ## Examples
