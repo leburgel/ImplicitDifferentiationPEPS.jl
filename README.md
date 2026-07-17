@@ -32,7 +32,7 @@ function PEPSKit._rrule(
     ...
 end
 ```
-Each of these implicit reverse rules relies on the differentiation of an algebraic characteristic equation which encodes the convergence condition of the corresponding contraction algorithm, as described in [the paper](https://arxiv.org/abs/2607.????).
+Each of these implicit reverse rules relies on the differentiation of an algebraic characteristic equation which encodes the convergence condition of the corresponding contraction algorithm, as described in [the paper](https://arxiv.org/abs/2607.15030).
 Implicit rules are provided for the corner transfer matrix renormalization group (CTMRG) algorithm (corresponding to algorithm types `CTMRG` and `C4vCTMRG`), as well as the the boundary matrix product state (boundary MPS) algorithm (corresponding to algorithm types `BoundaryMPS` and `SymmetricBoundaryMPS`).
 
 
