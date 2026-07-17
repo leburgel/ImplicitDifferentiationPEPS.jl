@@ -12,7 +12,7 @@
 
 An implementation of implicit differentiation of two-dimensional tensor networks contractions, applied to the optimization of infinite projected entangled-pair states (PEPS).
 
-This repository contains the code implementations of the algorithms presented in the paper ["Implicit differentiation of tensor network algorithms (arXiv:2607.????)"](https://arxiv.org/abs/2607.????), as well as the benchmark data generated using these implementations as reported in the paper.
+This repository contains the code implementations of the algorithms presented in the paper ["Implicit differentiation of tensor network algorithms (arXiv:2607.15030)"](https://arxiv.org/abs/2607.15030), as well as the benchmark data generated using these implementations as reported in the paper.
 This package essentially extends the [PEPSKit.jl](https://github.com/QuantumKitHub/PEPSKit.jl) package with reverse rules for contractions of two-dimensional tensor networks obtained through implicit differentiation.
 
 
