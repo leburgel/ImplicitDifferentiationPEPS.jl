@@ -61,12 +61,12 @@ function leading_boundary(
     env = deepcopy(envinit)
     log = ignore_derivatives(() -> MPSKit.IterLog("PT"))
 
-    return LoggingExtras.withlevel(; alg.verbosity) do
+    return with_verbosity(; alg.verbosity) do
         pt_loginit!(log, ϵ, N)
         converged = false
         for iter in 1:(alg.maxiter)
-            alg_eigsolve = MPSKit.updatetol(alg.alg_eigsolve, iter, ϵ)
-            alg_gauge = MPSKit.updatetol(alg.alg_gauge, iter, ϵ)
+            alg_eigsolve = adapt_solver(alg.alg_eigsolve; iter, g_global = ϵ)
+            alg_gauge = adapt_solver(alg.alg_gauge; iter, g_global = ϵ)
 
             env, N = pulling_through_update(network, env, alg_eigsolve, alg_gauge)
 
@@ -106,10 +106,10 @@ function leading_boundary(env₀, state, alg::PullingThrough)
 end
 
 # custom pulling through logging
-pt_loginit!(log, ϵ, N) = @infov 2 loginit!(log, ϵ, N)
-pt_logiter!(log, iter, ϵ, N) = @infov 3 logiter!(log, iter, ϵ, N)
-pt_logfinish!(log, iter, ϵ, N) = @infov 2 logfinish!(log, iter, ϵ, N)
-pt_logcancel!(log, iter, ϵ, N) = @warnv 1 logcancel!(log, iter, ϵ, N)
+pt_loginit!(log, ϵ, N) = @log_initialization loginit!(log, ϵ, N)
+pt_logiter!(log, iter, ϵ, N) = @log_iteration logiter!(log, iter, ϵ, N)
+pt_logfinish!(log, iter, ϵ, N) = @log_convergence logfinish!(log, iter, ϵ, N)
+pt_logcancel!(log, iter, ϵ, N) = @log_nonconvergence logcancel!(log, iter, ϵ, N)
 
 @non_differentiable pt_loginit!(args...)
 @non_differentiable pt_logiter!(args...)

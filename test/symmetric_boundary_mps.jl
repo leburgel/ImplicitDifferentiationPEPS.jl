@@ -69,17 +69,15 @@ boundary_algs = [
 ]
 
 gradient_algs = [
-    LinSolver(;
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :implicit,
     ),
-    LinSolver(;
+    FixedPointGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :fixed,
     ),
 ]
 
@@ -89,8 +87,7 @@ ctmrg_boundary_alg = SimultaneousCTMRG(;
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-ctmrg_gradient_alg = LinSolver(;
-    iterscheme = :fixed,
+ctmrg_gradient_alg = FixedPointGradient(;
     solver_alg = KrylovKit.GMRES(;
         tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
     ),
@@ -115,7 +112,7 @@ ctmrg_gradient_alg = LinSolver(;
     dir = InfinitePEPS(P, Vpeps, Vpeps)
     psi = peps_normalize(symmetrize!(psi, symm))
     dir = peps_normalize(symmetrize!(dir, symm))
-    e0 = symmetric_boundary_mps_environment(psi, Venv)
+    e0 = C4vBoundaryMPSEnv(psi, Venv)
     ctmrg_env0 = CTMRGEnv(psi, Venv)
 
     E_ref, g_ref = Zygote.withgradient(psi) do ψ
@@ -134,7 +131,7 @@ ctmrg_gradient_alg = LinSolver(;
         )
 
         # filter ones that make no sense
-        (PEPSKit.iterscheme(gradient_alg) == :fixed && isa(boundary_alg, SymmetricBoundaryMPS{<:GradientGrassmann})) && continue
+        (gradient_alg isa FixedPointGradient && isa(boundary_alg, SymmetricBoundaryMPS{<:GradientGrassmann})) && continue
 
         @info "OptimKit.optimtest of boundary_alg=$(typeof(boundary_alg)), gradient_alg=$(typeof(gradient_alg)) on $(names[i])"
         env0, = leading_boundary(e0, psi, boundary_alg)
@@ -165,7 +162,7 @@ ctmrg_gradient_alg = LinSolver(;
         )
 
         # filter ones that make no sense
-        (PEPSKit.iterscheme(gradient_alg) == :fixed && isa(boundary_alg, SymmetricBoundaryMPS{<:GradientGrassmann})) && continue
+        (gradient_alg isa FixedPointGradient && isa(boundary_alg, SymmetricBoundaryMPS{<:GradientGrassmann})) && continue
 
         @info "Direct gradient comparison of boundary_alg=$(typeof(boundary_alg)), gradient_alg=$(typeof(gradient_alg)) on $(names[i])"
 

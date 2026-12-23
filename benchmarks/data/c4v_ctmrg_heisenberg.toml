@@ -1,0 +1,147 @@
+# Timings of the gradient of the energy of an optimized PEPS with respect to its tensors, for the
+# linear problem of each differentiation method (`linsolve_time`), the whole gradient
+# (`gradient_time`) and the contraction of the network to its environment (`contraction_time`), in
+# seconds. Each time is the minimum over the samples of an optimization checkpoint (the contraction
+# starts from the environment of the previous checkpoint), and then the median over the checkpoints
+# (`*_median`) with the standard deviation over them (`*_std`, 0 for a single checkpoint). The
+# entries of `results` hold these per bond dimension `D` against the environment dimensions `chi`.
+
+setup = "c4v_ctmrg_heisenberg"
+description = "C4v-symmetric CTMRG on the sublattice-rotated spin-1/2 Heisenberg model (single-site unit cell)"
+model = "spin-1/2 Heisenberg antiferromagnet on the square lattice, sublattice-rotated (Jx = -1, Jy = 1, Jz = -1), no symmetries imposed on the tensors besides C4v"
+contraction = "C4vCTMRG with C4vEighProjector, truncated eigendecomposition of the enlarged corner by a block-Krylov (Davidson) method"
+methods = ["fixedpoint", "implicit_deflinv"]
+reference_method = "fixedpoint"
+
+[settings]
+blas_threads = 1
+boundary_maxiter = 500
+boundary_miniter = 4
+boundary_tol = 1.0e-8
+gradient_krylovdim = 30
+gradient_maxiter = 20
+gradient_solver = "GMRES"
+gradient_tol = 1.0e-6
+julia_threads = 8
+optimization_chi = 40
+
+[[results]]
+D = 3
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [0.0338851, 0.140957, 0.308975, 0.600613, 1.04675, 1.63985, 2.40186, 3.2106, 4.09709, 5.92499]
+contraction_time_std = [0.00289533, 0.0197211, 0.0313408, 0.0955816, 0.0644685, 0.228319, 0.230926, 0.345985, 0.491982, 0.640681]
+
+    [results.fixedpoint]
+    linsolve_time_median = [0.0348719, 0.220222, 0.411753, 0.92181, 1.37567, 2.70258, 3.9163, 5.15937, 7.08364, 8.06734]
+    linsolve_time_std = [0.00608859, 0.0192724, 0.0189182, 0.0798148, 0.0900375, 2.04598, 0.147042, 0.101312, 0.503662, 0.280819]
+    gradient_time_median = [0.0631331, 0.328505, 0.680287, 1.40376, 2.14488, 4.61814, 5.78118, 7.60352, 10.4541, 12.4636]
+    gradient_time_std = [0.016364, 0.0276977, 0.0282474, 0.0697611, 0.0904178, 1.8583, 0.213942, 0.170378, 0.555794, 0.240389]
+    linsolve_operator_applications_median = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.00916178, 0.0409481, 0.112896, 0.224077, 0.399898, 0.647717, 0.971149, 1.49147, 2.3417, 2.33794]
+    linsolve_time_std = [0.000447816, 0.0100951, 0.0093264, 0.0114839, 0.0289216, 0.0374628, 0.0435156, 0.260518, 0.0967723, 0.0635316]
+    gradient_time_median = [0.0322757, 0.126087, 0.296496, 0.582193, 1.00406, 1.66145, 2.44313, 3.95356, 5.13022, 6.54366]
+    gradient_time_std = [0.00441636, 0.0168674, 0.0166987, 0.163322, 0.05968, 0.0647649, 0.0907876, 0.152076, 0.0754659, 0.114782]
+    linsolve_operator_applications_median = [14.0, 14.0, 13.0, 13.0, 13.0, 13.0, 13.0, 13.0, 13.0, 13.0]
+[[results]]
+D = 4
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [0.151959, 0.581415, 1.43167, 2.81501, 4.65549, 8.12999, 11.6915, 16.6421, 21.4329, 25.832]
+contraction_time_std = [0.0216769, 0.120634, 0.329656, 0.640955, 1.00291, 1.50244, 2.34838, 3.23545, 3.46665, 5.03041]
+
+    [results.fixedpoint]
+    linsolve_time_median = [0.12219, 0.550652, 1.55316, 4.7384, 7.59863, 12.0377, 16.3356, 24.2065, 34.2844, 30.62]
+    linsolve_time_std = [0.0133099, 0.00978896, 0.104606, 1.55618, 1.07647, 2.28915, 0.40774, 4.95084, 15.937, 1.77913]
+    gradient_time_median = [0.18567, 0.799103, 2.14758, 6.0113, 9.72618, 16.2069, 21.8764, 32.5453, 45.3321, 43.7084]
+    gradient_time_std = [0.0142265, 0.0180927, 0.110826, 1.85415, 1.36513, 2.28347, 0.202272, 4.90291, 16.0235, 1.80054]
+    linsolve_operator_applications_median = [11.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0, 12.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.0308379, 0.138802, 0.324263, 0.684154, 1.4025, 2.0514, 3.67655, 5.17276, 6.6591, 8.22626]
+    linsolve_time_std = [0.000846756, 0.00373368, 0.0195788, 0.0456791, 0.292099, 0.0819526, 0.172102, 0.271676, 0.197782, 0.0805611]
+    gradient_time_median = [0.082051, 0.319593, 0.80637, 1.6746, 3.03503, 5.3583, 8.15842, 11.9191, 15.2199, 18.98]
+    gradient_time_std = [0.00468903, 0.00357308, 0.168804, 0.0928414, 0.271953, 0.167597, 0.1936, 0.456171, 0.437299, 0.0734968]
+    linsolve_operator_applications_median = [17.0, 16.0, 15.0, 15.0, 15.0, 15.0, 16.0, 16.0, 16.0, 16.0]
+[[results]]
+D = 5
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [0.923602, 1.5834, 4.14493, 8.87728, 13.4325, 22.1637, 30.5721, 45.0291, 56.3656, 73.1169]
+contraction_time_std = [0.299129, 0.108783, 0.518196, 2.04281, 1.70523, 2.33277, 2.76105, 3.76688, 5.68744, 6.51616]
+
+    [results.fixedpoint]
+    linsolve_time_median = [0.434816, 2.05916, 6.38345, 14.941, 15.1235, 35.1964, 48.0885, 64.0228, 81.073, 133.805]
+    linsolve_time_std = [0.0542101, 1.10934, 0.561128, 1.61458, 0.161074, 2.29473, 0.988172, 5.63425, 1.72659, 16.3418]
+    gradient_time_median = [0.58518, 2.6566, 8.56687, 18.4845, 21.5287, 44.8599, 62.6613, 83.9461, 105.514, 167.605]
+    gradient_time_std = [0.0575492, 1.0929, 0.849485, 1.68698, 0.482385, 2.51299, 0.76891, 5.58065, 1.95912, 16.5732]
+    linsolve_operator_applications_median = [15.0, 14.0, 14.0, 14.0, 12.0, 13.0, 13.0, 13.0, 13.0, 13.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.118791, 0.449208, 1.07611, 2.29352, 4.45827, 6.38127, 9.5388, 13.201, 15.2104, 20.2235]
+    linsolve_time_std = [0.0160441, 0.0375544, 0.0879711, 0.284144, 0.213511, 0.201006, 0.414067, 0.447162, 0.918775, 0.665871]
+    gradient_time_median = [0.259092, 0.970306, 2.37201, 5.49743, 9.68612, 15.2425, 22.629, 30.0727, 36.2399, 48.1846]
+    gradient_time_std = [0.0172092, 0.20835, 0.123227, 0.222199, 0.343621, 0.513607, 0.521504, 1.17067, 1.41217, 1.03984]
+    linsolve_operator_applications_median = [22.0, 18.0, 18.0, 16.0, 17.0, 17.0, 17.0, 17.0, 16.0, 16.0]
+[[results]]
+D = 6
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [0.612182, 3.03763, 4.83038, 19.281, 19.3002, 33.4567, 36.1923, 54.2259, 72.5656, 111.183]
+contraction_time_std = [0.0748102, 0.28085, 1.27579, 3.70545, 1.96886, 2.17429, 7.69061, 8.24715, 12.5541, 10.759]
+
+    [results.fixedpoint]
+    linsolve_time_median = [0.663061, 3.43921, 7.56729, 25.4538, 37.5682, 53.1537, 75.5626, 121.45, 175.363, 217.197]
+    linsolve_time_std = [0.0225098, 0.197214, 0.244429, 1.99117, 3.92543, 2.66559, 5.34148, 6.87342, 4.52791, 11.4971]
+    gradient_time_median = [0.881814, 4.44864, 11.014, 31.5681, 49.6782, 69.3146, 100.411, 154.297, 222.568, 275.478]
+    gradient_time_std = [0.0304437, 0.302721, 0.556906, 2.30364, 4.35329, 3.3224, 7.25802, 8.31747, 5.88409, 11.5611]
+    linsolve_operator_applications_median = [15.0, 16.0, 13.0, 16.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.170341, 0.840191, 2.20443, 4.94225, 7.44131, 10.536, 14.9984, 21.9635, 30.179, 37.7795]
+    linsolve_time_std = [0.0028447, 0.0216447, 0.121067, 0.442226, 0.665514, 0.674219, 0.924245, 0.893794, 2.01832, 3.16471]
+    gradient_time_median = [0.372843, 1.74055, 5.03644, 10.5588, 16.4071, 24.2313, 34.1642, 49.4728, 65.0062, 84.9444]
+    gradient_time_std = [0.010277, 0.129367, 0.125845, 0.825957, 1.12751, 1.64872, 1.65106, 2.59519, 3.93953, 7.06187]
+    linsolve_operator_applications_median = [20.0, 21.0, 19.0, 20.0, 18.0, 17.0, 16.0, 17.0, 18.0, 16.0]
+[[results]]
+D = 7
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [1.29537, 5.83474, 15.0316, 34.6013, 71.4257, 77.3749, 130.421, 133.141, 199.657, 254.288]
+contraction_time_std = [0.092546, 0.432996, 1.04363, 15.1825, 11.0174, 9.5994, 4.97068, 4.94238, 18.1435, 18.3293]
+
+    [results.fixedpoint]
+    linsolve_time_median = [1.17705, 6.66888, 18.6525, 42.0655, 79.1051, 91.0932, 179.928, 145.48, 284.415, 439.303]
+    linsolve_time_std = [0.0694666, 0.794478, 1.62422, 8.2309, 11.7055, 16.6055, 23.5843, 20.5708, 56.7027, 41.7184]
+    gradient_time_median = [1.65615, 9.14059, 24.3596, 53.9344, 97.011, 117.453, 230.771, 193.714, 357.182, 537.039]
+    gradient_time_std = [0.096007, 0.759925, 1.74293, 9.17207, 12.587, 18.7557, 25.5919, 19.8385, 58.9736, 45.2466]
+    linsolve_operator_applications_median = [15.0, 14.0, 16.0, 15.0, 17.0, 15.0, 15.0, 14.0, 15.0, 15.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.339414, 1.78941, 3.8022, 8.46769, 15.5915, 19.2222, 35.4557, 36.4976, 54.3729, 71.0906]
+    linsolve_time_std = [0.0047542, 0.316142, 0.148906, 0.264483, 0.776514, 1.36136, 2.03178, 1.632, 2.86403, 2.30349]
+    gradient_time_median = [0.740096, 3.63984, 8.77048, 19.5973, 31.601, 42.8519, 81.2853, 79.4745, 119.263, 153.161]
+    gradient_time_std = [0.024267, 0.556608, 0.0712063, 0.257458, 1.95253, 3.5972, 4.60478, 2.9008, 5.88009, 4.46503]
+    linsolve_operator_applications_median = [19.0, 19.0, 20.0, 19.0, 22.0, 18.0, 18.0, 18.0, 18.0, 18.0]
+[[results]]
+D = 8
+chi = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+checkpoints = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+contraction_time_median = [2.1105, 8.72661, 26.9814, 49.3879, 100.647, 159.936, 186.658, 214.191, 318.317, 600.222]
+contraction_time_std = [0.454758, 2.1123, 5.45697, 10.5088, 15.7728, 19.0971, 28.8145, 44.6611, 56.792, 111.889]
+
+    [results.fixedpoint]
+    linsolve_time_median = [2.78303, 12.8817, 29.4132, 68.1691, 146.768, 198.237, 266.66, 363.932, 527.661, 942.393]
+    linsolve_time_std = [0.777966, 1.57194, 0.958779, 7.05732, 7.61928, 57.3129, 7.43917, 25.876, 40.4026, 90.4961]
+    gradient_time_median = [3.72361, 17.6017, 40.1726, 90.7986, 188.193, 251.925, 336.999, 461.569, 649.996, 1098.65]
+    gradient_time_std = [0.80841, 1.93355, 1.32477, 7.86977, 8.04161, 57.4527, 8.50044, 27.864, 43.303, 100.265]
+    linsolve_operator_applications_median = [14.0, 15.0, 14.0, 14.0, 15.0, 15.0, 15.0, 15.0, 15.0, 16.0]
+
+    [results.implicit_deflinv]
+    linsolve_time_median = [0.695963, 3.09863, 7.47926, 14.8107, 28.2179, 36.6914, 53.1526, 79.5919, 89.4876, 129.943]
+    linsolve_time_std = [0.0332947, 0.0773918, 0.209901, 0.343892, 0.533763, 0.943228, 2.93941, 3.21473, 7.87989, 12.4346]
+    gradient_time_median = [1.5729, 7.25172, 17.9096, 33.3781, 67.6236, 81.8343, 116.07, 169.14, 201.091, 281.105]
+    gradient_time_std = [0.111294, 0.355224, 0.466234, 1.56699, 1.25412, 2.47951, 5.02874, 5.82316, 12.0181, 31.0584]
+    linsolve_operator_applications_median = [19.0, 18.0, 18.0, 19.0, 18.0, 18.0, 19.0, 19.0, 18.0, 18.0]

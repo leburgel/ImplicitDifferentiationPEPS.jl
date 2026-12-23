@@ -51,11 +51,10 @@ boundary_algs = [
 ]
 
 gradient_algs = [
-    LinSolver(;
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :implicit,
     ),
 ]
 
@@ -65,8 +64,7 @@ boundary_alg_ref = SimultaneousCTMRG(;
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-gradient_alg_nested = LinSolver(;
-    iterscheme = :fixed,
+gradient_alg_nested = FixedPointGradient(;
     solver_alg = KrylovKit.GMRES(;
         tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
     ),

@@ -30,6 +30,8 @@ jobs:
           - symmetric
           - asymmetric
           - boundary_mps
+          - implicit
+          - sparse
           - utility
         os:
           - ubuntu-latest
@@ -38,6 +40,6 @@ jobs:
       group: "${{ matrix.group }}"
       julia-version: "${{ matrix.version }}"
       os: "${{ matrix.os }}"
-      timeout-minutes: 90
+      timeout-minutes: 360
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

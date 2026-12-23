@@ -69,3 +69,20 @@ function classical_ising(; beta = log(1 + sqrt(2)) / 2, J = 1.0)
 
     return TensorMap(o, TMS), TensorMap(m, TMS), TensorMap(e, TMS)
 end
+
+# the fermionic dimer model (TensorTrack's `InfMpo.fDimer`) in a 2x1 unit cell, with TensorTrack's
+# leg order (W, S, E, N) mapped to PEPSKit's (W, S, N, E)
+function fermionic_dimer()
+    V = Vect[FermionParity](0 => 1, 1 => 1)
+    function weights(isallowed)
+        O = zeros(ComplexF64, V ⊗ V ← V ⊗ V)
+        for (f₁, f₂) in fusiontrees(O)
+            W, S, N, E = map(c -> c.isodd, (f₁.uncoupled..., f₂.uncoupled...))
+            isallowed((W, S, E, N)) && (O[f₁, f₂] .= 1)
+        end
+        return O
+    end
+    O1 = weights(odd -> !any(odd) || (odd[2] && count(odd) == 2))
+    O2 = weights(odd -> !any(odd) || (odd[4] && count(odd) == 2))
+    return InfinitePartitionFunction(reshape([O1, O2], 2, 1))
+end

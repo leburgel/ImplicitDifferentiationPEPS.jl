@@ -52,29 +52,25 @@ boundary_algs = [
 ]
 
 gradient_algs = [
-    LinSolver(;
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :implicit,
     ),
-    LinSolver(;
+    SplitImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :implicit_split,
     ),
-    LinSolver(;
+    NestedImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :nested,
     ),
-    LinSolver(;
+    FixedPointGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
-        iterscheme = :fixed,
     ),
 ]
 
@@ -84,8 +80,7 @@ ctmrg_boundary_alg = SimultaneousCTMRG(;
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-ctmrg_gradient_alg = LinSolver(;
-    iterscheme = :fixed,
+ctmrg_gradient_alg = FixedPointGradient(;
     solver_alg = KrylovKit.GMRES(;
         tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
     ),
@@ -108,7 +103,7 @@ ctmrg_gradient_alg = LinSolver(;
     Random.seed!(sd)
     psi = peps_normalize(InfinitePEPS(P, Vpeps, Vpeps))
     dir = peps_normalize(InfinitePEPS(P, Vpeps, Vpeps))
-    e0 = boundary_mps_environment(psi, Venv)
+    e0 = BoundaryMPSEnv(psi, Venv)
     ctmrg_env0 = CTMRGEnv(psi, Venv)
 
     E_ref, g_ref = Zygote.withgradient(psi) do ψ

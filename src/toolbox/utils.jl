@@ -19,169 +19,6 @@ const LeftProjectors{TP} = Array{TP, 3} where {TP <: LeftProjector}
 const RightProjectors{TP} = Array{TP, 3} where {TP <: RightProjector}
 
 #
-# Specialized expectation values
-#
-
-# generic handling of nearest-neighbor expectation values for different kinds of
-# environments
-
-function cost_function(
-        peps::InfinitePEPS,
-        env, # remove type restriction from PEPSKit implementation
-        O::LocalOperator
-    )
-    E = MPSKit.expectation_value(peps, O, env)
-    ignore_derivatives() do
-        isapprox(imag(E), 0; atol = sqrt(eps(real(E)))) ||
-            @warn "Expectation value is not real: $E."
-    end
-    return real(E)
-end
-
-function MPSKit.expectation_value(
-        peps::InfinitePEPS,
-        O::LocalOperator,
-        env, # remove type restriction from PEPSKit implementation
-    )
-    checklattice(peps, O)
-    term_vals = map(collect(O.terms)) do (inds, operator)
-        return contract_local_operator(inds, operator, peps, peps, env) /
-            contract_local_norm(inds, peps, peps, env)
-    end
-    return sum(term_vals)
-end
-
-function contract_local_operator(
-        inds::Vector{Tuple{Int, Int}},
-        O::SquareTensorMap,
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env,
-    )
-    return contract_local_operator(CartesianIndex.(inds), O, ket, bra, env)
-end
-
-function contract_local_norm(
-        inds::Vector{Tuple{Int, Int}},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env,
-    )
-    return contract_local_norm(CartesianIndex.(inds), ket, bra, env)
-end
-
-# specialize operator contractions for on-site and nearest-neighbor terms
-
-function contract_local_operator(
-        inds::Vector{CartesianIndex{2}},
-        O::SquareTensorMap{S, 1},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    ) where {S}
-    @assert length(inds) == 1 "One-site operators should correspond to a single coordinate."
-    return contract_onsite_operator(O, ket, bra, env)
-end
-
-function contract_local_operator(
-        inds::Vector{CartesianIndex{2}},
-        O::SquareTensorMap{S, 2},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    ) where {S}
-    @assert length(inds) == 2 "Two-site operators should correspond to two coordinates."
-    shft = inds[2] - inds[1]
-    if abs(shft[1]) == 1 && shft[2] == 0
-        # vertical nearest neighbor
-        return contract_vertical_nn_operator(O, ket, bra, env)
-    elseif abs(shft[1]) == 0 && shft[2] == 1
-        # horizontal nearest neighbor
-        return contract_horizontal_nn_operator(O, ket, bra, env)
-    else
-        throw(ArgumentError("Indices $inds are not nearest neighbors."))
-    end
-end
-
-# specialize norm contractions for on-site and nearest-neighbor terms
-
-function contract_local_norm(
-        inds::Vector{CartesianIndex{2}},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    )
-    length(inds) == 1 && return contract_onsite_norm(ket, bra, env)
-
-    if length(inds) == 2
-        shft = inds[2] - inds[1]
-        if abs(shft[1]) == 1 && shft[2] == 0
-            # vertical nearest neighbor
-            return contract_vertical_nn_norm(ket, bra, env)
-        elseif abs(shft[1]) == 0 && shft[2] == 1
-            # horizontal nearest neighbor
-            return contract_horizontal_nn_norm(ket, bra, env)
-        else
-            throw(ArgumentError("Indices $inds are not nearest neighbors."))
-        end
-    end
-    error("No implementation for contractions for BP environments with $inds")
-end
-
-# specific implementations to be overloaded for different environments
-
-function contract_onsite_operator(
-        O::SquareTensorMap{S, 1},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    ) where {S}
-    throw(ArgumentError("contract_onsite_operator not implemented for environment of type $(typeof(env))."))
-end
-
-function contract_onsite_norm(
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    )
-    throw(ArgumentError("contract_onsite_norm not implemented for environment of type $(typeof(env))."))
-end
-
-function contract_horizontal_nn_operator(
-        O::SquareTensorMap{S, 2},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    ) where {S}
-    throw(ArgumentError("contract_horizontal_nn_operator not implemented for environment of type $(typeof(env))."))
-end
-
-function contract_horizontal_nn_norm(
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    )
-    throw(ArgumentError("contract_horizontal_nn_norm not implemented for environment of type $(typeof(env))."))
-end
-
-function contract_vertical_nn_operator(
-        O::SquareTensorMap{S, 2},
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    ) where {S}
-    throw(ArgumentError("contract_vertical_nn_operator not implemented for environment of type $(typeof(env))."))
-end
-
-function contract_vertical_nn_norm(
-        ket::InfinitePEPS,
-        bra::InfinitePEPS,
-        env::Tuple,
-    )
-    throw(ArgumentError("contract_vertical_nn_norm not implemented for environment of type $(typeof(env))."))
-end
-
-#
 # Flips and absorptions
 #
 
@@ -288,12 +125,10 @@ function ChainRulesCore.rrule(
     return C, squareroot_pullback
 end
 function _squareroot_pullback(C::AbstractMatrix)
-    Fdata = similar(C)
-    for i in axes(Fdata, 1), j in axes(Fdata, 2)
-        # Taking the diagonal only is okay, when dA is diagonal anyway: Fdata[i, i] = 1 / (2 * conj(C[i, i]))
-        Fdata[i, j] = 1 / conj(C[i, i] + C[j, j])
-    end
-    return Fdata
+    # Taking the diagonal only is okay, when dA is diagonal anyway: Fdata[i, i] = 1 / (2 * conj(C[i, i]))
+    Cd = diagview(C)
+    Cdt = transpose(Cd)
+    return @. 1 / conj(Cd + Cdt)
 end
 
 # take fourth root of diagonal TensorMap, but with complex non-diagonal adjoint
@@ -372,6 +207,28 @@ function repartition_left(P::RightProjector{S, N}) where {S, N}
 end
 
 #
+# Boundary MPS transfer functions through a site
+#
+
+# MPSKit's planar `transfer_left/right` for a partition-function tensor O[W S; N E], as `@tensor`
+# contractions that Zygote can differentiate. The twists undo those of the supertrace formalism of
+# `@tensor` on the contracted legs, for non-dual boundary MPS bonds.
+_transfer_left(x, O, A, B) = MPSKit.transfer_left(x, O, A, B)
+_transfer_right(x, O, A, B) = MPSKit.transfer_right(x, O, A, B)
+_twist_left(gl, O) = (twistnondual(gl, 2), twistnondual(twistdual(O, 2), 3))
+_twist_right(gr, O) = (twistdual(gr, 2), twistnondual(O, (2, 3)))
+function _transfer_left(gl, O::PartitionFunctionTensor, T, B)
+    gl, O = _twist_left(gl, O)
+    @tensor t[χ_se D_E; χ_ne] := gl[χ_sw D_W; χ_nw] * conj(B[χ_sw D_S; χ_se]) * O[D_W D_S; D_N D_E] * T[χ_nw D_N; χ_ne]
+    return t
+end
+function _transfer_right(gr, O::PartitionFunctionTensor, T, B)
+    gr, O = _twist_right(gr, O)
+    @tensor t[χ_nw D_W; χ_sw] := gr[χ_ne D_E; χ_se] * conj(B[χ_sw D_S; χ_se]) * O[D_W D_S; D_N D_E] * T[χ_nw D_N; χ_ne]
+    return t
+end
+
+#
 # Fermion consistency
 #
 
@@ -401,4 +258,16 @@ function _contract_PR_M(PR::RightProjector{S, N}, M::SquareTensorMap{S, N}) wher
     pPR = (codomainind(PR), domainind(PR))
     pM = (codomainind(M), domainind(M))
     return tensorcontract(PR, pPR, false, M, pM, false, pPR)
+end
+
+# the local sandwich at `(r, c)`, read without making it a differentiable value
+constant_site(network, r, c) = ignore_derivatives() do
+    return network[r, c]
+end
+
+# an enlarged corner whose local sandwich is read through `getsite`
+function _enlarged_corner(network, env, coordinates; getsite = getindex)
+    _, r, c = coordinates
+    Q = EnlargedCorner(network, env, coordinates)
+    return EnlargedCorner(Q.C, Q.E_1, Q.E_2, getsite(network, r, c), Q.dir)
 end

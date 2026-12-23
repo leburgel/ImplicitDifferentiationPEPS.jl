@@ -1,13 +1,12 @@
 """
-Testing gradients of C4v symmetric CTMRG, using different gradient schemes.
+Testing gradients of C4v symmetric CTMRG with block-Krylov projectors and the preconditioned
+implicit gradient, against dense C4v CTMRG with the fixed-point gradient.
 
 Uses a 1x1 unit cell.
 """
 
 using Pkg: Pkg
 Pkg.activate(@__DIR__)
-
-using Revise
 
 using Test
 using Random
@@ -18,10 +17,9 @@ using Zygote
 using OptimKit
 using KrylovKit
 using ImplicitDifferentiationPEPS
-using Accessors: @set
 
 using PEPSKit: hook_pullback, peps_retract, real_inner, peps_normalize
-using PEPSKit: ctmrg_iteration, compute_gauge_fix_gauge, fix_phases, ScramblingEnvGaugeC4v, calc_elementwise_convergence
+using ImplicitDifferentiationPEPS: with_fresh_block_state
 
 sd = 42039482049
 
@@ -44,13 +42,6 @@ else
     heisenberg_XYZ_c4v(InfiniteSquare())
 end
 
-## Switchable things
-
-# gradient scheme
-gradient_iterscheme = :implicit
-# gradient_iterscheme = :implicit_expanded
-# gradient_iterscheme = :fixed
-
 ## Algorithm settings
 
 boundary_tol = 1.0e-12
@@ -72,55 +63,59 @@ gradient_solver_alg = GMRES(;
     krylovdim = gradient_krylovdim,
 )
 
-# boundary
+# block-Krylov C4v CTMRG with the preconditioned implicit gradient
 boundary_alg = C4vCTMRG(;
     tol = boundary_tol,
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
+    decomposition_alg = EighAdjoint(; fwd_alg = BlockKrylovEigh()),
 )
-
-# gradient
-gradient_alg = LinSolver(;
+gradient_alg = ExperimentalImplicitGradient(;
     solver_alg = gradient_solver_alg,
-    iterscheme = gradient_iterscheme,
+    preconditioner = :CTMRGDeflation,
 )
 
-# comparison CTMRG algorithms
-ctmrg_boundary_alg = SimultaneousCTMRG(;
+# reference: dense C4v CTMRG with the fixed-point gradient
+ref_boundary_alg = C4vCTMRG(;
     tol = boundary_tol,
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-ctmrg_gradient_alg = LinSolver(;
+ref_gradient_alg = FixedPointGradient(;
     solver_alg = gradient_solver_alg,
-    iterscheme = :fixed,
 )
+
+# energy and symmetrized gradient, each block-Krylov run from a fresh decomposition state
+function energy_gradient(psi, env, boundary_alg, gradient_alg)
+    alg = with_fresh_block_state(boundary_alg)
+    E, gs = Zygote.withgradient(psi) do ψ
+        env´, = hook_pullback(leading_boundary, env, ψ, alg; alg_rrule = gradient_alg)
+        return cost_function(ψ, env´, H)
+    end
+    return E, symmetrize!(only(gs), symm)
+end
 
 # Initialization
 # --------------
 
 Random.seed!(sd)
 
-psi = peps_normalize(symmetrize!(InfinitePEPS(P, Vpeps, Vpeps), symm))
-dir = peps_normalize(symmetrize!(InfinitePEPS(P, Vpeps, Vpeps), symm))
-n = InfiniteSquareNetwork(psi)
+psi = peps_normalize(symmetrize!(InfinitePEPS(randn, T, P, Vpeps, Vpeps), symm))
+dir = peps_normalize(symmetrize!(InfinitePEPS(randn, T, P, Vpeps, Vpeps), symm))
 
-e0 = initialize_random_c4v_env(psi, Venv)
-env_ctm0 = CTMRGEnv(psi, Venv)
-
-env0, = leading_boundary(e0, psi, boundary_alg)
+env0 = initialize_random_c4v_env(psi, Venv)
 
 
-# Test stage 0: check element-wise convergence
-# --------------------------------------------
+# Test stage 0: compare the block-Krylov contraction to the dense one
+# -------------------------------------------------------------------
 
-# check C4v element-wise convergence
-alg_fixed = @set boundary_alg.projector_alg.trunc = FixedSpaceTruncation() # fix spaces during differentiation
-env_conv, info = ctmrg_iteration(InfiniteSquareNetwork(psi), env0, alg_fixed)
-signs, corner_phases, edge_phases = compute_gauge_fix_gauge(env_conv, env0, ScramblingEnvGaugeC4v())
-env_fixed = fix_phases(env_conv, signs, corner_phases, edge_phases)
-display(convert(Array, signs))
-@test calc_elementwise_convergence(env0, env_fixed) < 5.0e1 * boundary_tol
+env, = leading_boundary(env0, psi, with_fresh_block_state(boundary_alg))
+env_ref, = leading_boundary(env0, psi, ref_boundary_alg)
+
+E = cost_function(psi, env, H)
+E_ref = cost_function(psi, env_ref, H)
+@show abs(E - E_ref) / abs(E_ref)
+@test E ≈ E_ref rtol = 1.0e-10
 
 
 # Test stage 1: Finite difference test with OptimKit.optimtest
@@ -129,58 +124,24 @@ display(convert(Array, signs))
 steps = -0.01:0.005:0.01
 
 _, _, dfs1, dfs2 = OptimKit.optimtest(
-    (psi, env0),
+    (psi, env),
     dir;
     alpha = steps,
-    retract = PEPSKit.peps_retract,
-    inner = PEPSKit.real_inner,
+    retract = peps_retract,
+    inner = real_inner,
 ) do (peps, env)
-    E, gs = Zygote.withgradient(peps) do psi
-        env´, = PEPSKit.hook_pullback(
-            leading_boundary, env, psi, boundary_alg; alg_rrule = gradient_alg
-        )
-        return cost_function(psi, env´, H)
-    end
-    g = only(gs)
-    return E, g
+    return energy_gradient(peps, env, boundary_alg, gradient_alg)
 end
 @test dfs1 ≈ dfs2 atol = 1.0e-3
 @show dfs1
 @show dfs2
 
-# Test stage 2: compare to CTMRG gradient directly
-# ------------------------------------------------
 
-boundary_alg′ = @set boundary_alg.maxiter = 3 # pre-converge environment to stabilize gradient comparison
-env0, = leading_boundary(e0, psi, boundary_alg′)
+# Test stage 2: compare to the fixed-point gradient of dense C4v CTMRG
+# --------------------------------------------------------------------
 
-E_ref, g_ref = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, env_ctm0, ψ, ctmrg_boundary_alg; alg_rrule = nothing
-    )
-    return cost_function(ψ, env, H)
-end
-g_ref = only(g_ref)
-symmetrize!(g_ref, symm)
+E_ref, g_ref = energy_gradient(psi, env, ref_boundary_alg, ref_gradient_alg)
+E_trial, g_trial = energy_gradient(psi, env, boundary_alg, gradient_alg)
 
-E_ref2, g_ref2 = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, env_ctm0, ψ, ctmrg_boundary_alg; alg_rrule = ctmrg_gradient_alg
-    )
-    return cost_function(ψ, env, H)
-end
-g_ref2 = only(g_ref2)
-symmetrize!(g_ref2, symm)
-
-E_trial, g_trial = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, env0, ψ, boundary_alg; alg_rrule = gradient_alg,
-    )
-    return cost_function(ψ, env, H)
-end
-g_trial = only(g_trial)
-symmetrize!(g_trial, symm)
-
+@show abs(E_trial - E_ref) / abs(E_ref)
 @show norm(g_ref - g_trial) / norm(g_ref)
-@show norm(g_ref2 - g_trial) / norm(g_ref2)
-@show norm(g_ref2 - g_ref) / norm(g_ref)

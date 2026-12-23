@@ -49,19 +49,12 @@ boundary_algs = [
         tol = boundary_tol,
         verbosity = boundary_verbosity,
         maxiter = boundary_maxiter,
-        decomposition_alg = SVDAdjoint(; rrule_alg = :trunc) # use MAK svd_trunc! pullback as trial
+        decomposition_alg = SVDAdjoint(; rrule_alg = (; alg = :TruncPullback)) # use MAK svd_trunc! pullback as trial
     ),
 ]
 
 gradient_algs = [
-    LinSolver(;
-        iterscheme = :implicit,
-        solver_alg = KrylovKit.GMRES(;
-            tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
-        ),
-    ),
-    LinSolver(;
-        iterscheme = :implicit_sparse,
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
@@ -74,8 +67,7 @@ boundary_alg_ref = SimultaneousCTMRG(;
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-gradient_alg_nested = LinSolver(;
-    iterscheme = :fixed,
+gradient_alg_nested = FixedPointGradient(;
     solver_alg = KrylovKit.GMRES(;
         tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
     ),

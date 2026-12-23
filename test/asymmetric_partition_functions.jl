@@ -15,6 +15,9 @@ using ImplicitDifferentiationPEPS
 
 using PEPSKit: hook_pullback, peps_retract, real_inner
 
+# asymmetric CTMRG environment with the corner and edges of a C4v-symmetric one
+_asymmetric_env(C, E) = (env = C4vCTMRGEnv(C, E); CTMRGEnv(fill(only(env.corners), 4, 1, 1), env.edges))
+
 include(joinpath(@__DIR__, "models.jl"))
 
 sd = 42039482049
@@ -55,27 +58,17 @@ boundary_algs = [
 ]
 
 # map symmetric boundary MPS environment to the form expected by the contraction algorithm
-_initial_env(::SimultaneousCTMRG, e0) = CTMRGEnv(e0[3], e0[1])
+_initial_env(::SimultaneousCTMRG, e0) = _asymmetric_env(only(e0.Ct), only(e0.ALt))
 _initial_env(::BoundaryMPS, e0) = e0
 
 gradient_algs = [
-    LinSolver(;
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol,
             maxiter = fpgrad_maxiter,
             verbosity = fpgrad_verbosity,
             krylovdim = fpgrad_krylovdim,
         ),
-        iterscheme = :implicit,
-    ),
-    LinSolver(;
-        solver_alg = KrylovKit.GMRES(;
-            tol = fpgrad_tol,
-            maxiter = fpgrad_maxiter,
-            verbosity = fpgrad_verbosity,
-            krylovdim = fpgrad_krylovdim,
-        ),
-        iterscheme = :implicit_sparse,
     ),
 ]
 
@@ -85,18 +78,14 @@ ctmrg_boundary_alg = SimultaneousCTMRG(;
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-ctmrg_gradient_alg = LinSolver(;
+ctmrg_gradient_alg = FixedPointGradient(;
     solver_alg = KrylovKit.GMRES(;
         tol = fpgrad_tol,
         maxiter = fpgrad_maxiter,
         verbosity = fpgrad_verbosity,
         krylovdim = fpgrad_krylovdim,
     ),
-    iterscheme = :fixed,
 )
-
-check_allowed(boundary_alg, gradient_alg) = true
-check_allowed(::BoundaryMPS, ::LinSolver{:implicit_sparse}) = false
 
 # Test stage 0: setup
 # -------------------
@@ -108,8 +97,8 @@ Z = InfinitePartitionFunction(O)
 n = InfiniteSquareNetwork(Z)
 
 function _cost_function(pf, env, E)
-    num = PEPSKit.contract_local_tensor((1, 1), E, env)
-    den = PEPSKit._contract_site((1, 1), InfiniteSquareNetwork(pf), env)
+    num = PEPSKit.contract_local_tensor((1, 1), E, env, PEPSKit.scheduler_allocator(E))
+    den = PEPSKit._contract_site((1, 1), InfiniteSquareNetwork(pf), env, PEPSKit.scheduler_allocator(pf))
     return real(num / den)
 end
 
@@ -132,8 +121,8 @@ end
 Random.seed!(sd)
 dir = InfinitePartitionFunction(randn, ComplexF64, Vpeps)
 # try to initialize all environments from the same tensors:
-e0 = boundary_mps_environment(Z, Venv)
-ctmrg_env0 = CTMRGEnv(e0[3], e0[1])
+e0 = BoundaryMPSEnv(Z, Venv)
+ctmrg_env0 = _asymmetric_env(only(e0.Ct), only(e0.ALt))
 
 en_ref, g_ref = Zygote.withgradient(Z) do ψ
     ctmrg_env, = hook_pullback(
@@ -149,8 +138,6 @@ g_ref = only(g_ref)
         boundary_algs, gradient_algs
     )
 
-    check_allowed(boundary_alg, gradient_alg) || continue # skip disallowed combinations
-
     # fix type
     e00 = _initial_env(boundary_alg, e0)
 
@@ -159,8 +146,8 @@ g_ref = only(g_ref)
 
     ## Check observables
     λ = network_value(n, env0)
-    m = PEPSKit.contract_local_tensor((1, 1), M, env0) / PEPSKit.contract_local_tensor((1, 1), O, env0)
-    e = PEPSKit.contract_local_tensor((1, 1), E, env0) / PEPSKit.contract_local_tensor((1, 1), O, env0)
+    m = PEPSKit.contract_local_tensor((1, 1), M, env0, PEPSKit.scheduler_allocator(M)) / PEPSKit.contract_local_tensor((1, 1), O, env0, PEPSKit.scheduler_allocator(O))
+    e = PEPSKit.contract_local_tensor((1, 1), E, env0, PEPSKit.scheduler_allocator(E)) / PEPSKit.contract_local_tensor((1, 1), O, env0, PEPSKit.scheduler_allocator(O))
     f_exact, m_exact, e_exact = classical_ising_exact(; beta)
     @info "Exact energy = $(e_exact)."
 

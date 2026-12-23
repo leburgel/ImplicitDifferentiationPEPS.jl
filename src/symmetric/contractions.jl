@@ -81,6 +81,11 @@ SymmetricCTMRG(; kwargs...) = SymmetricCTMRG(C4vCTMRG(; kwargs...))
 _tol(alg::SymmetricContractionAlgorithm) = alg.alg.tol
 _tol(alg::SymmetricContractionAlgorithm{<:MPSKit.GradientGrassmann}) = alg.alg.method.gradtol
 
+# PEPSKit's optimization reads the tolerance of the boundary algorithm as `alg.tol`
+function Base.getproperty(alg::SymmetricContractionAlgorithm, s::Symbol)
+    return s === :tol ? _tol(alg) : getfield(alg, s)
+end
+
 _alg_or_nt(::Type{CTMRGAlgorithm}, alg::A) where {A <: SymmetricContractionAlgorithm} = alg
 
 #
@@ -144,7 +149,8 @@ function MPSKit.leading_boundary(
     O = InfiniteMPO(unitcell(network)[1, :])
 
     # use the pre-defined leading boundary
-    psi, env, ϵ = leading_boundary(psi0, O, alg.alg, env0)
+    psi, env, info = leading_boundary(psi0, O, alg.alg, env0)
+    ϵ = convergence_measure(info)
 
     # check the eigenvalue
     N = expectation_value(psi, O, env)
@@ -203,8 +209,7 @@ function MPSKit.leading_boundary(
     C0, E0 = env0
 
     # just the normal forward CTMRG algorithm
-    E0p = physical_flip(E0)
-    ctm_env0 = CTMRGEnv(fill(C0, 4, 1, 1), reshape([E0, E0, E0p, E0p], 4, 1, 1))
+    ctm_env0 = C4vCTMRGEnv(C0, E0)
     ctm_env, info = leading_boundary(ctm_env0, network, alg.alg)
 
     # extract corners and edges
@@ -217,8 +222,9 @@ function MPSKit.leading_boundary(
     N = real(N)
 
     # gauge fix projector
-    ctm_env´, iter_info = ctmrg_iteration(network, ctm_env, alg.alg)
-    signs, = compute_gauge_fix_gauge(ctm_env´, ctm_env, ScramblingEnvGaugeC4v())
+    allocator = PEPSKit.scheduler_allocator(network)
+    ctm_env´, iter_info = ctmrg_iteration(network, ctm_env, PEPSKit.fix_spaces(alg.alg, ctm_env), allocator)
+    signs, = compute_gauge_fix_gauge(ctm_env´, ctm_env, ScramblingEnvGauge(), allocator)
     U = iter_info.V * signs[1]'
     # also fix the global phase to satisfy gauging relations between C, E and U
     λ = dot(C, MPSKit.transfer_left(C, E, U))

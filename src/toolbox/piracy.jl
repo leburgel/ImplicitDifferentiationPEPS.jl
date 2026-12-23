@@ -89,7 +89,6 @@ function ChainRulesCore.rrule(::typeof(rot180), network::InfiniteSquareNetwork)
     return network´, rot180_pullback
 end
 
-
 #
 # Patches for symmetrization of partition functions
 #
@@ -107,14 +106,6 @@ function PEPSKit.symmetrize!(pf::InfinitePartitionFunction, symm::RotateReflect)
     return pf
 end
 
-
-#
-# Unit cells
-#
-
-function eachcoordinate(tensor_unitcell::Array{<:AbstractTensorMap, 3})
-    return collect(Iterators.product(axes(tensor_unitcell)...))
-end
 
 #
 # Twists

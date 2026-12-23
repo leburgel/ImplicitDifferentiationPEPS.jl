@@ -51,25 +51,18 @@ boundary_algs = [
         tol = boundary_tol,
         maxiter = boundary_maxiter,
         verbosity = boundary_verbosity,
-        projector_alg = :c4v_eigh,
+        projector_alg = :C4vEighProjector,
     ),
     C4vCTMRG(;
         tol = boundary_tol,
         maxiter = boundary_maxiter,
         verbosity = boundary_verbosity,
-        projector_alg = :c4v_qr,
+        projector_alg = :C4vQRProjector,
     ),
 ]
 
 gradient_algs = [
-    LinSolver(;
-        iterscheme = :implicit,
-        solver_alg = KrylovKit.GMRES(;
-            tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
-        ),
-    ),
-    LinSolver(;
-        iterscheme = :implicit_expanded,
+    ExperimentalImplicitGradient(;
         solver_alg = KrylovKit.GMRES(;
             tol = fpgrad_tol, maxiter = fpgrad_maxiter, verbosity = fpgrad_verbosity
         ),
