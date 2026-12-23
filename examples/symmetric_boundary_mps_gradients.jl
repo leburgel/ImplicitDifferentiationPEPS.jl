@@ -1,14 +1,13 @@
 """
-Testing gradients of symmetric boundary MPS contraction, using a general implicit gradient
-scheme.
+Testing gradients of symmetric boundary MPS contraction with the preconditioned implicit gradient,
+against dense CTMRG with the fixed-point gradient. The preconditioner inverts the pair blocks of
+the discarded singular vectors closest to the cut, which a block-Krylov SVD finds.
 
 Uses a 1x1 unit cell.
 """
 
 using Pkg: Pkg
 Pkg.activate(@__DIR__)
-
-using Revise
 
 using Test
 using Random
@@ -38,17 +37,13 @@ Venv = ComplexSpace(20)
 ## Switchable things
 
 # model
-H = heisenberg_XYZ(InfiniteSquare())
-# H = transverse_field_ising(InfiniteSquare())
+H = heisenberg_XYZ_c4v(InfiniteSquare())
+# H = transverse_field_ising_c4v(InfiniteSquare())
 
 # boundary MPS algorithm
 boundary_alg_type = VUMPS
 # boundary_alg_type = VOMPS
 # boundary_alg_type = GradientGrassmann
-
-# gradient scheme
-gradient_iterscheme = :implicit
-# gradient_iterscheme = :fixed
 
 
 ## Algorithm settings
@@ -72,7 +67,7 @@ gradient_solver_alg = GMRES(;
     krylovdim = gradient_krylovdim,
 )
 
-# boundary
+# symmetric boundary MPS with the preconditioned implicit gradient
 boundary_alg = SymmetricBoundaryMPS(
     boundary_alg_type(;
         tol = boundary_tol,
@@ -80,23 +75,28 @@ boundary_alg = SymmetricBoundaryMPS(
         maxiter = boundary_maxiter,
     )
 )
-
-# gradient
-gradient_alg = LinSolver(;
+gradient_alg = ExperimentalImplicitGradient(;
     solver_alg = gradient_solver_alg,
-    iterscheme = gradient_iterscheme,
+    preconditioner = :BoundaryMPSDeflation,
 )
 
-# comparison CTMRG algorithms
+# reference: dense CTMRG with the fixed-point gradient
 ctmrg_boundary_alg = SimultaneousCTMRG(;
     tol = boundary_tol,
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-ctmrg_gradient_alg = LinSolver(;
+ctmrg_gradient_alg = FixedPointGradient(;
     solver_alg = gradient_solver_alg,
-    iterscheme = :fixed,
 )
+
+function energy_gradient(psi, env, boundary_alg, gradient_alg)
+    E, gs = Zygote.withgradient(psi) do ψ
+        env´, = hook_pullback(leading_boundary, env, ψ, boundary_alg; alg_rrule = gradient_alg)
+        return cost_function(ψ, env´, H)
+    end
+    return E, symmetrize!(only(gs), symm)
+end
 
 
 # Initialization
@@ -106,12 +106,12 @@ Random.seed!(sd)
 
 psi = peps_normalize(symmetrize!(InfinitePEPS(P, Vpeps, Vpeps), symm))
 dir = peps_normalize(symmetrize!(InfinitePEPS(P, Vpeps, Vpeps), symm))
-n = InfiniteSquareNetwork(psi)
 
-e0 = symmetric_boundary_mps_environment(psi, Venv)
+e0 = initial_symmetric_boundary_mps_environment(psi, Venv)
 env_ctm0 = CTMRGEnv(psi, Venv)
 
 env0, = leading_boundary(e0, psi, boundary_alg)
+env_ctm, = leading_boundary(env_ctm0, psi, ctmrg_boundary_alg)
 
 
 # Test stage 1: Finite difference test with OptimKit.optimtest
@@ -123,54 +123,21 @@ alphas, fs, dfs1, dfs2 = OptimKit.optimtest(
     (psi, env0),
     dir;
     alpha = steps,
-    retract = PEPSKit.peps_retract,
-    inner = PEPSKit.real_inner,
+    retract = peps_retract,
+    inner = real_inner,
 ) do (peps, env)
-    E, gs = Zygote.withgradient(peps) do psi
-        env´, = PEPSKit.hook_pullback(
-            leading_boundary, env, psi, boundary_alg; alg_rrule = gradient_alg
-        )
-        return cost_function(psi, env´, H)
-    end
-    g = only(gs)
-    symmetrize!(g, symm)
-    return E, g
+    return energy_gradient(peps, env, boundary_alg, gradient_alg)
 end
-# @test dfs1 ≈ dfs2 atol = 1.0e-3
+@test dfs1 ≈ dfs2 atol = 1.0e-3
 @show dfs1
 @show dfs2
 
 
-# Test stage 2: compare to CTMRG gradient directly
-# ------------------------------------------------
+# Test stage 2: compare to the fixed-point gradient of dense CTMRG
+# ----------------------------------------------------------------
 
-E_ref, g_ref = Zygote.withgradient(psi) do ψ
-    env_ctm, = hook_pullback(
-        leading_boundary, env_ctm0, ψ, ctmrg_boundary_alg; alg_rrule = nothing
-    )
-    return cost_function(ψ, env_ctm, H)
-end
-g_ref = only(g_ref)
-symmetrize!(g_ref, symm)
+E_ref, g_ref = energy_gradient(psi, env_ctm, ctmrg_boundary_alg, ctmrg_gradient_alg)
+E_trial, g_trial = energy_gradient(psi, env0, boundary_alg, gradient_alg)
 
-E_ref2, g_ref2 = Zygote.withgradient(psi) do ψ
-    env_ctm, = hook_pullback(
-        leading_boundary, env_ctm0, ψ, ctmrg_boundary_alg; alg_rrule = ctmrg_gradient_alg
-    )
-    return cost_function(ψ, env_ctm, H)
-end
-g_ref2 = only(g_ref2)
-symmetrize!(g_ref2, symm)
-
-E_trial, g_trial = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, e0, ψ, boundary_alg; alg_rrule = gradient_alg,
-    )
-    return cost_function(ψ, env, H)
-end
-g_trial = only(g_trial)
-symmetrize!(g_trial, symm)
-
+@show abs(E_trial - E_ref) / abs(E_ref)
 @show norm(g_ref - g_trial) / norm(g_ref)
-@show norm(g_ref2 - g_trial) / norm(g_ref2)
-@show norm(g_ref2 - g_ref) / norm(g_ref)

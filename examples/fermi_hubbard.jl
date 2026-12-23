@@ -2,13 +2,12 @@
 Demonstration of PEPS optimization for a Fermi-Hubbard model with a 2x2 unit cell,
 in the Mott-insulating phase.
 
-Uses asymmetric CTMRG contraction with root-differentiation gradients.
+Uses asymmetric CTMRG with block-Krylov projectors and the preconditioned implicit gradient, tested
+against dense CTMRG with the fixed-point gradient.
 """
 
 using Pkg: Pkg
 Pkg.activate(@__DIR__)
-
-using Revise
 
 using Test
 using Random
@@ -21,10 +20,8 @@ using KrylovKit
 using ImplicitDifferentiationPEPS
 
 using MPSKit: add_physical_charge
-using PEPSKit: hook_pullback, peps_retract, real_inner, peps_normalize, iterscheme
-using PEPSKit: ctmrg_iteration, compute_gauge_fix_gauge, fix_phases, fix_relative_phases, ScramblingEnvGauge, sdiag_pow
-using ImplicitDifferentiationPEPS: check_asymmetric_environment, generate_asymmetric_characteristic_equation
-using ImplicitDifferentiationPEPS: remove_inverse_roots, absorb_inverse_roots
+using PEPSKit: hook_pullback, peps_retract, real_inner, peps_normalize
+using ImplicitDifferentiationPEPS: with_fresh_block_state
 
 sd = 42039482049
 
@@ -40,24 +37,13 @@ t = 1.0
 U = 8.0
 
 D = 1
-χ = 1
+χ = 2
 
 fermion = fℤ₂
 particle_symmetry = U1Irrep
 spin_symmetry = Trivial
 S = fermion ⊠ particle_symmetry
 Saux = S((1, 1)) # half filling
-
-## Switchable things
-
-# boundary MPS algorithm
-boundary_alg_type = SimultaneousCTMRG
-# boundary_alg_type = SequentialCTMRG
-
-# gradient scheme
-gradient_iterscheme = :implicit
-# gradient_iterscheme = :implicit_sparse
-# gradient_iterscheme = :fixed
 
 ## Algorithm settings
 
@@ -88,21 +74,30 @@ gradient_solver_alg = GMRES(;
     krylovdim = gradient_krylovdim,
 )
 
-# boundary
-boundary_alg = boundary_alg_type(;
+# block-Krylov CTMRG with the preconditioned implicit gradient
+boundary_alg = SimultaneousCTMRG(;
+    tol = boundary_tol,
+    verbosity = boundary_verbosity,
+    maxiter = boundary_maxiter,
+    decomposition_alg = SVDAdjoint(; fwd_alg = BlockKrylovSVD()),
+)
+gradient_alg = ExperimentalImplicitGradient(;
+    solver_alg = gradient_solver_alg,
+    preconditioner = :CTMRGDeflation,
+)
+
+# reference: dense CTMRG with the fixed-point gradient
+ref_boundary_alg = SimultaneousCTMRG(;
     tol = boundary_tol,
     verbosity = boundary_verbosity,
     maxiter = boundary_maxiter,
 )
-
-# gradient
-gradient_alg = LinSolver(;
+ref_gradient_alg = FixedPointGradient(;
     solver_alg = gradient_solver_alg,
-    iterscheme = gradient_iterscheme,
 )
 
 # optimization
-LBFGS(
+optimizer_alg = LBFGS(
     optimizer_memory;
     gradtol = optimizer_tol,
     verbosity = optimizer_verbosity,
@@ -126,6 +121,16 @@ P = physicalspace(H)
 Vpeps = fill(Vpeps, size(lattice)...)
 Venv = fill(Venv, size(lattice)...)
 
+# energy and gradient, each block-Krylov run from a fresh decomposition state
+function energy_gradient(psi, env, boundary_alg, gradient_alg)
+    alg = with_fresh_block_state(boundary_alg)
+    E, gs = Zygote.withgradient(psi) do ψ
+        env´, = hook_pullback(leading_boundary, env, ψ, alg; alg_rrule = gradient_alg)
+        return cost_function(ψ, env´, H)
+    end
+    return E, only(gs)
+end
+
 
 # Initialization
 # --------------
@@ -134,54 +139,20 @@ Random.seed!(sd)
 
 psi = peps_normalize(InfinitePEPS(P, Vpeps, Vpeps))
 dir = peps_normalize(InfinitePEPS(P, Vpeps, Vpeps))
-n = InfiniteSquareNetwork(psi)
 
 env0 = CTMRGEnv(psi, Venv)
 
-env, = leading_boundary(env0, psi, boundary_alg)
 
+# Test stage 0: compare the block-Krylov contraction to the dense one
+# -------------------------------------------------------------------
 
-# Test stage 0: test validity of unit cell characteristic equations
-# -----------------------------------------------------------------
+env, = leading_boundary(env0, psi, with_fresh_block_state(boundary_alg))
+env_ref, = leading_boundary(env0, psi, ref_boundary_alg)
 
-# gauge fix the converged environment
-env_conv, info = ctmrg_iteration(InfiniteSquareNetwork(psi), env, boundary_alg)
-signs, corner_phases, edge_phases = compute_gauge_fix_gauge(env_conv, env, ScramblingEnvGauge())
-env_fixed = fix_phases(env_conv, signs, corner_phases, edge_phases)
-S = normalize.(info.S)
-U, V = fix_relative_phases(info.U, info.V, signs)
-
-# verify element-wise convergence of environment tensors and SVD
-check_asymmetric_environment(psi, env, U, S, V; tol = 5.0e1 * boundary_alg.tol);
-
-## characteristic equations based on sparse SVD mapping (C, E, U, S, V) -> (ΔC, ΔE, ΔU, ΔS, ΔV)
-# singular value removal/absorption for corners & edges
-C′, E′ = remove_inverse_roots(env.corners, env.edges, S)
-C″, E″ = absorb_inverse_roots(C′, E′, S)
-@test all(C″ .≈ env.corners)
-@test all(E″ .≈ env.edges)
-
-# prepare quantities for characteristic equation generation and evaluation
-s = TensorMap.(S)
-if real(scalartype(psi)) != scalartype(psi)
-    s = complex.(s)
-end
-UL = left_null.(U)
-VR = right_null.(V)
-u = map(zip(U, UL)) do (Uc, ULc)
-    return zeros(scalartype(Uc), MPSKit._lastspace(ULc)' ← MPSKit._lastspace(Uc)')
-end
-v = map(zip(V, VR)) do (Vc, VRc)
-    return zeros(scalartype(Vc), MPSKit._firstspace(Vc) ← MPSKit._firstspace(VRc))
-end
-is = sdiag_pow.(s, -1);
-
-# check if characteristic equations are actually satisfied
-F = generate_asymmetric_characteristic_equation(is, U, V, UL, VR, Val(iterscheme(gradient_alg)));
-FS = F(psi, C′, E′, u, s, v)
-F_nrms = norm.(FS)
-@show F_nrms
-@test !any(F_nrms .> 1.0e2 * boundary_alg.tol)
+E = cost_function(psi, env, H)
+E_ref = cost_function(psi, env_ref, H)
+@show abs(E - E_ref) / abs(E_ref)
+@test E ≈ E_ref rtol = 1.0e-8
 
 
 # Test stage 1: Finite difference test with OptimKit.optimtest
@@ -190,45 +161,26 @@ F_nrms = norm.(FS)
 steps = -0.01:0.005:0.01
 
 alphas, fs, dfs1, dfs2 = OptimKit.optimtest(
-    (psi, env0),
+    (psi, env),
     dir;
     alpha = steps,
-    retract = PEPSKit.peps_retract,
-    inner = PEPSKit.real_inner,
+    retract = peps_retract,
+    inner = real_inner,
 ) do (peps, env)
-    E, gs = Zygote.withgradient(peps) do psi
-        env´, = PEPSKit.hook_pullback(
-            leading_boundary, env, psi, boundary_alg; alg_rrule = gradient_alg
-        )
-        return cost_function(psi, env´, H)
-    end
-    g = only(gs)
-    return E, g
+    return energy_gradient(peps, env, boundary_alg, gradient_alg)
 end
 @test dfs1 ≈ dfs2 atol = 1.0e-3
 @show dfs1
 @show dfs2
 
 
-# Test stage 2: compare to black-box CTMRG gradient directly
-# ----------------------------------------------------------
+# Test stage 2: compare to the fixed-point gradient of dense CTMRG
+# ----------------------------------------------------------------
 
-E_ref, g_ref = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, env0, ψ, boundary_alg; alg_rrule = nothing
-    )
-    return cost_function(ψ, env, H)
-end
-g_ref = only(g_ref)
+E_ref, g_ref = energy_gradient(psi, env, ref_boundary_alg, ref_gradient_alg)
+E_trial, g_trial = energy_gradient(psi, env, boundary_alg, gradient_alg)
 
-E_trial, g_trial = Zygote.withgradient(psi) do ψ
-    env, = hook_pullback(
-        leading_boundary, env0, ψ, boundary_alg; alg_rrule = gradient_alg,
-    )
-    return cost_function(ψ, env, H)
-end
-g_trial = only(g_trial)
-
+@show abs(E_trial - E_ref) / abs(E_ref)
 @show norm(g_ref - g_trial) / norm(g_ref)
 
 
@@ -237,6 +189,6 @@ g_trial = only(g_trial)
 
 psi_final, env_final, E, = fixedpoint(
     H, psi, env;
-    boundary_alg, gradient_alg, optimizer_alg, reuse_env, symmetrization,
+    boundary_alg = with_fresh_block_state(boundary_alg), gradient_alg, optimizer_alg, reuse_env, symmetrization,
 )
 @show E
