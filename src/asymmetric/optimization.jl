@@ -67,66 +67,88 @@ function _edge_sinv_indices(coordinate, nrows, ncols)
     return (dir, r, c)
 end
 
+"""
+    halfinfinite_characteristic_pullbacks(network, C̃, Ẽ, s, U, V, is, allocator) -> (F, vjp_env, vjp_state)
+
+PEPSKit's characteristic equations of the half-infinite projector at their root and its
+hand-written pullbacks, as variable minus contraction over λ.
+"""
+halfinfinite_characteristic_pullbacks(args...) =
+    _variable_minus_contraction(PEPSKit.halfinfinite_characteristic_pullbacks(args...))
+
+# gauge-fixed root of the asymmetric characteristic equations
+# the algorithm of the extra CTMRG step at the root: the forward algorithm at fixed spaces
+_asymmetric_root_alg(alg::SimultaneousCTMRG, env) = _set_fixed_truncation(alg, env)
+
+# for real environments the Arnoldi fixed points give σ = e^{iθ} O with O real: return O up to a sign
+function _real_sign(σ)
+    z = sum(cb -> sum(x -> x^2, last(cb)), blocks(σ)) # e^{2iθ} times a positive number
+    return real(σ * sqrt(conj(z) / abs(z)))
+end
+
+function _asymmetric_characteristic_root(
+        env, state, alg::SimultaneousCTMRG, allocator = PEPSKit.scheduler_allocator(state); preconditioner = nothing
+    )
+    # a dense decomposition records the pairs that the preconditioner deflates
+    alg_root, store = _record_discarded(_asymmetric_root_alg(alg, env), preconditioner)
+    env_conv, info = ctmrg_iteration(InfiniteSquareNetwork(state), env, alg_root, allocator)
+    signs, = compute_gauge_fix_gauge(env_conv, env, ScramblingEnvGauge(), allocator)
+    scalartype(env) <: Real && (signs = map(_real_sign, signs))
+    S = normalize.(info.S)
+    U, V = fix_relative_phases(info.U, info.V, signs, allocator)
+
+    # pretend the singular values matrices are just arbitrary complex tensors
+    s = TensorMap.(S)
+    if real(scalartype(env)) != scalartype(env)
+        # complex environment, complex things, required to make the derivatives work...
+        s = complex.(s)
+    end
+    # remove the inverse square roots to obtain the modified corners and edges
+    C̃, Ẽ = remove_inverse_roots(env.corners, env.edges, S)
+    is = sdiag_pow.(s, -1) # also treat them as general complex tensors
+    pairs = _root_pairs(alg_root, store, env, preconditioner, U)
+    return (; C̃, Ẽ, s, U, V, is, S, info, pairs)
+end
+
 # characteristic equation for asymmetric simultaneous CTMRG with generic unit cells and sparse SVD,
 # i.e. where computation of the pullback requires solving a Sylvester equation for dU and dV
 function PEPSKit._rrule(
-        gradmode::Union{LinSolver{:implicit}, LinSolver{:implicit_sparse}},
+        gradmode::ExperimentalImplicitGradient,
         config::RuleConfig,
         ::typeof(MPSKit.leading_boundary),
         env₀::CTMRGEnv,
         state,
-        alg::SimultaneousCTMRG,
+        alg::SimultaneousCTMRG;
+        allocator = PEPSKit.scheduler_allocator(state),
     )
-    env, = leading_boundary(env₀, state, alg)
+    alg.projector_alg isa HalfInfiniteProjector || throw(
+        ArgumentError("the implicit gradient of SimultaneousCTMRG needs a HalfInfiniteProjector")
+    )
+    env, = leading_boundary(env₀, state, alg; allocator)
+    preconditioner = _resolve_preconditioner(_preconditioner(gradmode), alg)
+    (; C̃, Ẽ, s, U, V, is, S, info, pairs) = _asymmetric_characteristic_root(env, state, alg, allocator; preconditioner)
 
-    # gauge-fix SVD isometries
-    env_conv, info = ctmrg_iteration(InfiniteSquareNetwork(state), env, alg)
-    signs, = compute_gauge_fix_gauge(env_conv, env, ScramblingEnvGauge())
-    S = normalize.(info.S)
-    U, V = fix_relative_phases(info.U, info.V, signs)
+    # pretend we absorbed the inverse roots as the last step of the forward pass
+    _, absorb_inverse_roots_vjp = rrule_via_ad(config, absorb_inverse_roots, C̃, Ẽ, s)
 
-    # verify that this is a proper fixed-point environment
-    check_asymmetric_environment(state, env, U, S, V; tol = 1.0e2 * alg.tol)
+    # PEPSKit's hand-written pullbacks of the characteristic equations at their root
+    FS, hand_env, hand_state = halfinfinite_characteristic_pullbacks(
+        InfiniteSquareNetwork(state), C̃, Ẽ, s, U, V, is, allocator
+    )
 
-    # pretend the singular values matrices are just arbitrary complex tensors
-    s = TensorMap.(S)
-    if real(scalartype(state)) != scalartype(state)
-        # complex network, complex things, required to make the derivatives work...
-        s = complex.(s)
-    end
-
-    # remove the inverse square roots here to obtain modified corners and edges
-    C̃, Ẽ = remove_inverse_roots(env.corners, env.edges, S)
-    # which is fine as long as we pretend we did the absorption as the last step in the
-    # forward pass, and then explicitly backpropagate through that in the pullback here
-    _, absorb_inverse_roots_vjp = rrule_via_ad(config, absorb_inverse_roots, C̃, Ẽ, s)
-
-    # get the projector nullspaces
-    UL = left_null.(U)
-    VR = right_null.(V)
-
-    # instantiate the variables used in the characteristic equations
-    u = map(zip(U, UL)) do (Uc, ULc)
-        return zeros(scalartype(Uc), MPSKit._lastspace(ULc)' ← MPSKit._lastspace(Uc)')
-    end
-    v = map(zip(V, VR)) do (Vc, VRc)
-        return zeros(scalartype(Vc), MPSKit._firstspace(Vc) ← MPSKit._firstspace(VRc))
-    end
-    is = sdiag_pow.(s, -1) # also treat them as general complex tensors
-
-    # generate the characteristic equations
-    F = generate_asymmetric_characteristic_equation(is, U, V, UL, VR, Val(iterscheme(gradmode)))
-
-    # check if characteristic equations are actually satisfied
-    FS = F(state, C̃, Ẽ, u, s, v)
-    F_nrms = norm.(FS)
+    # check if characteristic equations are actually satisfied, without the inverse singular
+    # values in the projector equations
+    F_nrms = PEPSKit.characteristic_residual_norms(alg.projector_alg, FS, s)
     any(F_nrms .> 1.0e2 * alg.tol) &&
         @warn "Characteristic equations not satisfied, still using the gradient: $F_nrms"
 
-    # get the partial gradients of the characteristic equations
-    _, F_vjp = rrule_via_ad(config, F, state, C̃, Ẽ, u, s, v) # full automatic pullback
-    vjp_env(x) = F_vjp(x)[3:end] # environment and SVD pullback
-    vjp_state(x) = F_vjp(x)[2] # state pullback
+    # environment and SVD pullback, and state pullback, of the projector equations recombined by
+    # the block inverse
+    M = _equation_recombination(preconditioner, alg, pairs, U, V)
+    vjp_env(x) = hand_env(M(x))
+    vjp_state(x) = hand_state(M(x))
+    u = zerovector.(U)
+    v = zerovector.(V)
 
     function leading_boundary_characteristic_pullback((_Δenv, _Δinfo))
         # unpack incoming cotangents
@@ -142,17 +164,17 @@ function PEPSKit._rrule(
 
         # solve linear problem to invert environment pullback
         Δb = (ΔC̃, ΔẼ, Δu, Δs, Δv)
-        Δa, info = reallinsolve(vjp_env, Δb, Δb, gradmode.solver_alg)
+        Δa, info = reallinsolve(vjp_env, Δb, Δb, gradmode.solver_alg) # J^T M ≈ 1
         if gradmode.solver_alg.verbosity > 0 && info.converged != 1
             @warn(
                 "implicit gradient computation reached maximal number of iterations:", info
             )
         end
         # check if the linear problem actually converged
-        linres = add(Δb, vjp_env(Δa), -1)
-        if norm(linres) > 1.0e2 * gradmode.solver_alg.tol
+        linres = _residual_norm(vjp_env, Δa, Δb, info, gradmode.solver_alg)
+        if linres > 1.0e2 * gradmode.solver_alg.tol
             msg = "implicit gradient computation did not actually converge:"
-            msg *= "\n  ‖ b - A x ‖ = $(norm(linres))"
+            msg *= "\n  ‖ b - A x ‖ = $(linres)"
             @warn msg
         end
 
